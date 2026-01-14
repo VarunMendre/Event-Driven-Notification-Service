@@ -2,6 +2,8 @@ import express from "express";
 import { v4 as uuidv4 } from "uuid";
 import pool from "../../db/postgres.js";
 import Joi from 'joi';
+import { publishToQueue } from '../../queue/rabbitmq.js';
+
 const router = express.Router();
 
 router.post("/", async (req, res) => {
@@ -31,7 +33,14 @@ router.post("/", async (req, res) => {
         await pool.query(query, values);
 
         // 3. TODO: Publish to RabbitMQ 
-
+        await publishToQueue('notification.main', {
+            eventId,
+            type,
+            source,
+            action,
+            data,
+            deliveryTargets
+        });
         // 4. Respond immediately to the user
         res.status(202).json({
             message: 'Event accepted and queued',

@@ -1,6 +1,7 @@
 import express from 'express';
 import dotenv from 'dotenv';
 import eventRoutes from './routes/events.js';
+import { connectQueue } from '../queue/rabbitmq.js';
 
 dotenv.config();
 
@@ -18,6 +19,7 @@ app.get('/', (req, res) => {
     res.send('Notification API is Running! 🚀');
 });
 
-app.listen(PORT, () => {
+app.listen(PORT, async () => {
     console.log(`✅ API Service running on http://localhost:${PORT}`);
+    await connectQueue(); // plug into rabbitMQ
 });
