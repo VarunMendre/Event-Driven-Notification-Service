@@ -1,6 +1,5 @@
 import { connectQueue } from "../queue/rabbitmq.js";
 import { sendEmail } from "./handlers/email.js";
-import { sendWebhook } from "./handlers/webhook.js";
 import pool from "../db/postgres.js";
 
 
@@ -27,16 +26,18 @@ const startWorker = async () => {
                     return channel.ack(msg);
                 }
 
-                // 2. Process the targets (email/webhook etc..)
+                // 2. Process the targets (Now only Email)
 
                 for (const target of deliveryTargets) {
                     try {
-                        if (target === 'email') await sendEmail(event);
-                        if (target === 'webhook') await sendWebhook(event);
-                        await pool.query(
-                            'INSERT INTO notification_logs (event_id, channel, status) VALUES ($1, $2, $3)',
-                            [eventId, target, 'SUCCESS']
-                        );
+                        if (target === 'email') {
+                            await sendEmail(event);
+                            
+                            await pool.query(
+                                'INSERT INTO notification_logs (event_id, channel, status) VALUES ($1, $2, $3)',
+                                [eventId, target, 'SUCCESS']
+                            );
+                        }
                     } catch (error) {
                         console.error(`⚠️ ${target} failed:`, error.message);
                         await pool.query(

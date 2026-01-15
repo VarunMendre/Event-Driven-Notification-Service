@@ -1,13 +1,27 @@
+import { Resend } from 'resend';
+import dotenv from 'dotenv';
+dotenv.config();
 
+const resend = new Resend(process.env.RESEND_API_KEY);
 
 export const sendEmail = async (event) => {
-    console.log(`📡 [EMAIL] Attempting to send to: ${event.data.email || "unknown"}`);
+    // We get the email from the event data you send in Postman
+    const toEmail = event.data.email || 'delivered@resend.dev'; // Resend allows 'delivered@resend.dev' for testing
 
-    // Simulate a 10% chance of failure to test our future retry logic
-    if (Math.random() < 0.1) {
-        throw new Error("📡 [EMAIL] Failed to send email");
+    console.log(`📡 [RESEND] Sending real email to: ${toEmail}`);
+
+    const { data, error } = await resend.emails.send({
+        from: 'onboarding@resend.dev', // Default sender for free accounts
+        to: toEmail,
+        subject: `Notification: ${event.action}`,
+        html: `<p>Identity: <strong>${event.eventId}</strong></p>
+               <p>The action <strong>${event.action}</strong> was triggered from <strong>${event.source}</strong>.</p>`
+    });
+
+    if (error) {
+        throw new Error(`Resend Error: ${error.message}`);
     }
 
-    console.log(`📡 [EMAIL] Successfully sent to: ${event.data.email}`);
+    console.log(`✅ [RESEND] Email sent! ID: ${data.id}`);
     return true;
-}
+};
