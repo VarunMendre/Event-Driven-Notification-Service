@@ -1,20 +1,34 @@
-import amqp from "amqplib"
-import dotenv from "dotenv"
-dotenv.config()
+import amqp from "amqplib";
+import dotenv from "dotenv";
+dotenv.config();
 
 let connection = null;
 let channel = null;
 
 export const connectQueue = async () => {
     try {
-        // Connect to the RabbitMQ Post Office
         connection = await amqp.connect(process.env.RABBITMQ_URL);
         channel = await connection.createChannel();
 
-        // Create the "Mailbox" (Queue) for our events
-        await channel.assertQueue("notification.main", { durable: true });
+        // 1. Create the "Dead Letter" Exchange and Queue (The Lost & Found Bin)
+        const deadLetterExchange = 'notification.dlx';
+        const deadLetterQueue = 'notification.dlq';
 
-        console.log("✅ RabbitMQ connected and queue created");
+        await channel.assertExchange(deadLetterExchange, 'direct');
+        await channel.assertQueue(deadLetterQueue, { durable: true });
+        await channel.bindQueue(deadLetterQueue, deadLetterExchange, 'dead-letter-key');
+
+        // 2. Create the Main Queue with DLQ settings
+        // This tells RabbitMQ: "If a message is rejected forever, send it to the DLX"
+        await channel.assertQueue("notification.main", {
+            durable: true,
+            arguments: {
+                'x-dead-letter-exchange': deadLetterExchange,
+                'x-dead-letter-routing-key': 'dead-letter-key'
+            }
+        });
+
+        console.log("✅ RabbitMQ connected with DLQ (Lost & Found) protection");
         return { connection, channel };
     } catch (error) {
         console.error("❌ RabbitMQ connection error:", error);
@@ -22,19 +36,14 @@ export const connectQueue = async () => {
     }
 }
 
-
 export const publishToQueue = async (queueName, message) => {
     try {
         if (!channel) await connectQueue();
-
-        // Send the message as a "buffer" (its a special data format for RabbitMQ)
-
         channel.sendToQueue(queueName, Buffer.from(JSON.stringify(message)), {
-            persistent: true // Ensure message survives a RabbitMQ crash
+            persistent: true
         });
-
         console.log(`✉️ Message sent to ${queueName}`);
     } catch (error) {
         console.error("❌ Failed to send message to queue:", error);
     }
-}
+};

@@ -1,7 +1,7 @@
 import { connectQueue } from "../queue/rabbitmq.js";
-import { sendEmail } from "./handlers/email.js";      
-import { sendWebhook } from "./handlers/webhook.js";  
-import pool from "../db/postgres.js";                 
+import { sendEmail } from "./handlers/email.js";
+import { sendWebhook } from "./handlers/webhook.js";
+import pool from "../db/postgres.js";
 
 
 const startWorker = async () => {
@@ -12,9 +12,9 @@ const startWorker = async () => {
     // Every time a message arrives in 'notification.main'...
     channel.consume("notification.main", async (msg) => {
         if (msg !== null) {
-            const event = JSON.parse(msg.content.toString());
 
-            const {eventId, deliveryTargets} = event;
+            const event = JSON.parse(msg.content.toString());
+            const { eventId, deliveryTargets } = event;
             console.log(`📥 Received event: ${eventId}`);
 
             try {
@@ -56,10 +56,28 @@ const startWorker = async () => {
             } catch (error) {
                 console.error(`❌ [WORKER] Failed to process event: ${event.eventId}`, error);
 
-                // 🔴 NACK (Negative Acknowledge) - tells RabbitMQ we failed
-                setTimeout(() => {
-                    channel.nack(msg, false, true);
-                }, 1000);
+                // 4. RETRY LOGIC 
+                const retryRes = await pool.query('SELECT retry_count FROM events WHERE event_id = $1', [eventId]);
+                const currentRetries = retryRes.rows[0]?.retry_count || 0;
+                const MAX_RETRIES = 3;
+
+                if (currentRetries < MAX_RETRIES) {
+                    const newCount = currentRetries + 1;
+
+                    await pool.query('UPDATE events SET retry_count = $1 WHERE event_id = $2', [newCount, eventId]);
+
+                    console.log(`🔄 Retrying event ${eventId} (Attempt ${newCount}/${MAX_RETRIES})...`);
+
+                    // Requeue: true means it stays in the main queue
+                    setTimeout(() => channel.nack(msg, false, true), 3000 * newCount);
+                } else {
+                    console.error(`⛔ Max retries reached for ${eventId}. Moving to DLQ.`);
+
+                    await pool.query('UPDATE events SET status = $1 WHERE event_id = $2', ['FAILED', eventId]);
+
+                    // Requeue: false sends it to the DLQ (Dead Letter Queue)
+                    channel.nack(msg, false, false);
+                }
             }
         }
 
