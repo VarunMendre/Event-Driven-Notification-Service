@@ -1,5 +1,6 @@
 import amqp from "amqplib";
 import dotenv from "dotenv";
+import { config } from "../config/config.js";
 dotenv.config();
 
 let connection = null;
@@ -7,24 +8,22 @@ let channel = null;
 
 export const connectQueue = async () => {
     try {
-        connection = await amqp.connect(process.env.RABBITMQ_URL);
+        connection = await amqp.connect(config.rabbitmq.url);
         channel = await connection.createChannel();
 
-        // 1. Create the "Dead Letter" Exchange and Queue (The Lost & Found Bin)
-        const deadLetterExchange = 'notification.dlx';
-        const deadLetterQueue = 'notification.dlq';
+        const { dlx } = config.rabbitmq.exchanges;
+        const { dlq, main } = config.rabbitmq.queues;
+        const { deadLetter } = config.rabbitmq.keys;
 
-        await channel.assertExchange(deadLetterExchange, 'direct');
-        await channel.assertQueue(deadLetterQueue, { durable: true });
-        await channel.bindQueue(deadLetterQueue, deadLetterExchange, 'dead-letter-key');
+        await channel.assertExchange(dlx, 'direct');
+        await channel.assertQueue(dlq, { durable: true });
+        await channel.bindQueue(dlq, dlx, deadLetter);
 
-        // 2. Create the Main Queue with DLQ settings
-        // This tells RabbitMQ: "If a message is rejected forever, send it to the DLX"
-        await channel.assertQueue("notification.main", {
+        await channel.assertQueue(main, {
             durable: true,
             arguments: {
-                'x-dead-letter-exchange': deadLetterExchange,
-                'x-dead-letter-routing-key': 'dead-letter-key'
+                'x-dead-letter-exchange': dlx,
+                'x-dead-letter-routing-key': deadLetter
             }
         });
 

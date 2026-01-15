@@ -1,17 +1,16 @@
 import { Resend } from 'resend';
-import dotenv from 'dotenv';
-dotenv.config();
+import { config } from "../../config/config.js";
 
-const resend = new Resend(process.env.RESEND_API_KEY);
+const resend = new Resend(config.email.apiKey);
 
 export const sendEmail = async (event) => {
     // We get the email from the event data you send in Postman
-    const toEmail = event.data.email || 'delivered@resend.dev'; // Resend allows 'delivered@resend.dev' for testing
+    const toEmail = event.data.email || 'delivered@resend.dev'; 
 
     console.log(`📡 [RESEND] Sending real email to: ${toEmail}`);
 
     const { data, error } = await resend.emails.send({
-        from: 'onboarding@resend.dev', // Default sender for free accounts
+        from: config.email.from,
         to: toEmail,
         subject: `Notification: ${event.action}`,
         html: `<p>Identity: <strong>${event.eventId}</strong></p>
